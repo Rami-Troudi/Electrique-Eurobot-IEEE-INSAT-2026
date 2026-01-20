@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>ESP32 → Maestro BLE (Single + View All)</title>
+  <style>
+    :root{
+      --bg:#0b0f14; --card:#111824; --card2:#0f1621; --text:#e9eef7; --muted:#9aa8bb; --line:#213045;
+      --accent:#5aa7ff; --good:#22c55e; --bad:#fb7185; --warn:#fbbf24; --r:16px;
+    }
+    [data-theme="light"]{
+      --bg:#f5f7fb; --card:#ffffff; --card2:#f7f9fd; --text:#0b1220; --muted:#52637a; --line:#d6deea;
+      --accent:#2563eb; --good:#16a34a; --bad:#e11d48; --warn:#b45309;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:14px; padding-bottom:120px;
+      color:var(--text); background:var(--bg);
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      max-width:980px; margin-left:auto; margin-right:auto;
+    }
+    h1{font-size:16px; margin:0}
+    .muted{color:var(--muted); font-size:12px; line-height:1.35}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .card{border:1px solid var(--line); border-radius:var(--r); background:var(--card); padding:12px; margin:10px 0}
+    .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .row.space{justify-content:space-between}
+    .btn{
+      padding:12px 14px; border-radius:14px; border:1px solid var(--line);
+      background:var(--card2); color:var(--text); cursor:pointer; user-select:none;
+      min-height:44px;
+    }
+    .btn:disabled{opacity:.55; cursor:not-allowed}
+    .btn.primary{border-color:rgba(90,167,255,.6); background:rgba(90,167,255,.12)}
+    .btn.danger{border-color:rgba(251,113,133,.6); background:rgba(251,113,133,.12)}
+    .btn.small{padding:10px 12px; min-height:40px; font-size:12px; border-radius:12px}
+    .dot{width:10px;height:10px;border-radius:50%; background:var(--bad)}
+    .dot.ok{background:var(--good)}
+    input[type="range"]{width:100%; accent-color:var(--accent)}
+    input[type="number"], input[type="text"], select{
+      width:100%; padding:12px 12px; border-radius:14px; border:1px solid var(--line);
+      background:var(--card2); color:var(--text); outline:none; min-height:44px;
+    }
+    label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px}
+    .kpi{
+      display:flex; gap:10px; justify-content:space-between; align-items:baseline;
+      padding:10px 12px; border-radius:14px; border:1px solid var(--line); background:var(--card2);
+    }
+    .kpi b{font-size:18px}
+    .tabs{
+      display:flex; gap:8px; flex-wrap:wrap;
+      padding:8px; border:1px solid var(--line); border-radius:14px; background:var(--card2);
+    }
+    .tab{
+      padding:10px 12px; border-radius:12px; border:1px solid transparent; background:transparent;
+      color:var(--muted); cursor:pointer; min-height:40px;
+    }
+    .tab.active{color:var(--text); border-color:rgba(90,167,255,.45); background:rgba(90,167,255,.12)}
+    details{border:1px solid var(--line); border-radius:14px; background:var(--card2); padding:10px}
+    summary{cursor:pointer; user-select:none; color:var(--text); font-weight:600; list-style:none}
+    summary::-webkit-details-marker{display:none}
+    .grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+    @media (max-width:560px){.grid2{grid-template-columns:1fr}}
+    .chipRow{display:flex; gap:8px; overflow:auto; padding-bottom:4px; -webkit-overflow-scrolling:touch}
+    .chip{
+      flex:0 0 auto;
+      padding:10px 12px; border-radius:999px; border:1px solid var(--line);
+      background:var(--card2); color:var(--muted); cursor:pointer; user-select:none;
+      min-height:40px;
+    }
+    .chip.active{color:var(--text); border-color:rgba(90,167,255,.55); background:rgba(90,167,255,.12)}
+    .gridAll{
+      display:grid;
+      grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));
+      gap:10px;
+    }
+    .sticky{
+      position:fixed; left:0; right:0; bottom:0;
+      background:linear-gradient(to top, rgba(11,15,20,0.92), rgba(11,15,20,0.65));
+      padding:12px 14px calc(12px + env(safe-area-inset-bottom));
+      border-top:1px solid var(--line);
+    }
+    [data-theme="light"] .sticky{
+      background:linear-gradient(to top, rgba(245,247,251,0.94), rgba(245,247,251,0.7));
+    }
+    .stickyInner{max-width:980px; margin:0 auto}
+    .log{
+      font-size:12px; line-height:1.35; max-height:120px; overflow:auto;
+      border:1px solid var(--line); border-radius:14px; background:var(--card); padding:10px;
+    }
+    .log .line{white-space:pre-wrap; word-break:break-word; margin:0 0 6px 0}
+    .toast{
+      position:fixed; right:14px; bottom:14px; z-index:9999;
+      padding:10px 12px; border:1px solid var(--line); border-radius:14px; background:var(--card);
+      max-width:min(520px, calc(100vw - 28px)); display:none;
+    }
+    .mini{font-size:11px}
+  </style>
+</head>
+
+<body>
+  <div class="row space">
+    <div>
+      <h1>ESP32 → Pololu Mini Maestro (BLE)</h1>
+      <div class="muted">Android Chrome/Edge. iPhone Safari: Web BLE not supported.</div>
+    </div>
+    <button class="btn" id="btnTheme">Theme</button>
+  </div>
+
+  <div class="card">
+    <div class="row space">
+      <div class="row" style="gap:8px">
+        <span class="dot" id="dot"></span>
+        <span class="mono" id="status">disconnected</span>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="btnConnect">Connect</button>
+        <button class="btn" id="btnDisconnect" disabled>Disconnect</button>
+      </div>
+    </div>
+    <div class="muted mini" id="envWarn" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <div class="row space">
+      <div class="row" style="gap:10px">
+        <b>Channels</b>
+        <select id="channels" style="width:120px; min-height:40px; padding:8px 10px">
+          <option value="6">6</option>
+          <option value="12" selected>12</option>
+          <option value="18">18</option>
+          <option value="24">24</option>
+        </select>
+      </div>
+      <div class="row" style="gap:8px">
+        <button class="btn small" id="btnCenterAll">Center ALL</button>
+        <button class="btn small danger" id="btnOffAll">OFF ALL</button>
+      </div>
+    </div>
+
+    <div style="height:10px"></div>
+
+    <div class="tabs">
+      <button class="tab active" id="tabSingle">Single</button>
+      <button class="tab" id="tabAll">View All</button>
+      <button class="tab" id="tabAdvanced">Advanced</button>
+    </div>
+  </div>
+
+  <!-- SINGLE -->
+  <div id="panelSingle">
+    <div class="card">
+      <div class="row space">
+        <b>Channel</b>
+        <span class="mono" id="titleCh">CH 0</span>
+      </div>
+
+      <div style="height:10px"></div>
+      <div class="chipRow" id="chipRow"></div>
+      <div class="muted mini" style="margin-top:8px">Favorites pinned first (Advanced → Favorite).</div>
+    </div>
+
+    <div class="card">
+      <div class="row space">
+        <b>Angle</b>
+        <span class="muted mini">0–180° mapped to minUs/maxUs</span>
+      </div>
+
+      <div style="height:10px"></div>
+      <div class="kpi">
+        <div>
+          <div class="muted mini">Angle</div>
+          <b id="kpiAngle">90°</b>
+        </div>
+        <div style="text-align:right">
+          <div class="muted mini">Pulse</div>
+          <b class="mono" id="kpiUs">1500</b><span class="muted"> µs</span>
+        </div>
+      </div>
+
+      <div style="height:12px"></div>
+
+      <input id="angle" type="range" min="0" max="180" step="1" value="90"/>
+      <div class="row space">
+        <span class="muted">0°</span>
+        <span class="mono" id="angleVal">90°</span>
+        <span class="muted">180°</span>
+      </div>
+
+      <div style="height:12px"></div>
+
+      <div class="row" style="justify-content:space-between">
+        <button class="btn" id="btnMin">Min</button>
+        <button class="btn primary" id="btnCenter">Center</button>
+        <button class="btn" id="btnMax">Max</button>
+        <button class="btn danger" id="btnOff">OFF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW ALL (GRID) -->
+  <div id="panelAll" style="display:none">
+    <div class="card">
+      <div class="row space">
+        <div>
+          <b>View All</b>
+          <div class="muted mini">Grid cards. Each slider is 0–180° and uses that channel’s minUs/maxUs mapping.</div>
+        </div>
+        <div class="row">
+          <label class="row" style="gap:8px;margin:0">
+            <input id="toggleFavOnly" type="checkbox" style="width:18px;height:18px"/>
+            <span class="muted mini">Favorites only</span>
+          </label>
+          <button class="btn small" id="btnRebuildAll">Rebuild</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="gridAll" class="gridAll"></div>
+  </div>
+
+  <!-- ADVANCED -->
+  <div id="panelAdvanced" style="display:none">
+    <details class="card" open>
+      <summary>Calibration + Pololu speed/accel + Sweep (selected)</summary>
+
+      <div style="height:12px"></div>
+
+      <div class="grid2">
+        <div>
+          <label>Selected channel</label>
+          <select id="advCh"></select>
+        </div>
+        <div>
+          <label>Name</label>
+          <input id="chName" type="text" placeholder="e.g. Pitch, Roll, Gripper"/>
+        </div>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div class="grid2">
+        <div>
+          <label>minUs (0°)</label>
+          <input id="minUs" type="number" min="300" max="3000" step="1" value="300"/>
+        </div>
+        <div>
+          <label>maxUs (180°)</label>
+          <input id="maxUs" type="number" min="300" max="3000" step="1" value="3000"/>
+        </div>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div class="grid2">
+        <div>
+          <label>Speed (sp) — 0 = unlimited</label>
+          <input id="speedVal" type="number" min="0" max="3968" step="1" value="0"/>
+        </div>
+        <div>
+          <label>Acceleration (ac) — 0..255</label>
+          <input id="accelVal" type="number" min="0" max="255" step="1" value="0"/>
+        </div>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div class="row" style="gap:14px">
+        <label class="row" style="gap:8px;margin:0">
+          <input id="chFav" type="checkbox" style="width:18px;height:18px"/>
+          <span class="muted">Favorite</span>
+        </label>
+        <label class="row" style="gap:8px;margin:0">
+          <input id="chReverse" type="checkbox" style="width:18px;height:18px"/>
+          <span class="muted">Reverse</span>
+        </label>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div class="row">
+        <button class="btn primary" id="btnSave">Save</button>
+        <button class="btn" id="btnApplyNow">Apply sp/ac now</button>
+        <button class="btn" id="btnApplyAllMotion">Apply sp/ac to ALL</button>
+      </div>
+
+      <div style="height:14px"></div>
+
+      <b>Sweep (selected channel)</b>
+      <div class="muted mini" style="margin-top:6px">Uses channel mapping. Smooth motion requires firmware v2 support for sp/ac.</div>
+
+      <div style="height:10px"></div>
+
+      <div class="grid2">
+        <div>
+          <label>From (deg)</label>
+          <input id="swFrom" type="number" min="0" max="180" step="1" value="30"/>
+        </div>
+        <div>
+          <label>To (deg)</label>
+          <input id="swTo" type="number" min="0" max="180" step="1" value="150"/>
+        </div>
+        <div>
+          <label>Step (deg)</label>
+          <input id="swStep" type="number" min="1" max="30" step="1" value="2"/>
+        </div>
+        <div>
+          <label>Delay (ms)</label>
+          <input id="swDelay" type="number" min="10" max="2000" step="10" value="30"/>
+        </div>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div class="row">
+        <button class="btn" id="btnSweep">Start Sweep</button>
+        <button class="btn danger" id="btnStopSweep" disabled>Stop</button>
+        <span class="muted mini" id="swState">idle</span>
+      </div>
+
+      <div style="height:14px"></div>
+
+      <div class="row">
+        <button class="btn" id="btnHome">Go Home</button>
+        <button class="btn" id="btnPos">pos</button>
+        <button class="btn" id="btnMv">mv</button>
+        <button class="btn" id="btnErr">err</button>
+      </div>
+
+      <div style="height:14px"></div>
+      <b>Status</b>
+      <div class="muted mini" style="margin-top:6px">If firmware v2 exposes STATUS notify, logs appear here.</div>
+      <div style="height:8px"></div>
+      <div class="log" id="log"></div>
+    </details>
+  </div>
+
+  <!-- Sticky quick controls -->
+  <div class="sticky">
+    <div class="stickyInner">
+      <div class="row space">
+        <div class="row" style="gap:8px">
+          <span class="dot" id="dot2"></span>
+          <span class="muted mini">Quick</span>
+          <span class="mono" id="quickCh">CH 0</span>
+        </div>
+        <div class="row">
+          <button class="btn small primary" id="qCenter">Center</button>
+          <button class="btn small danger" id="qOff">OFF</button>
+        </div>
+      </div>
+      <div class="muted mini" style="margin-top:6px">Endpoints issue? Increase/decrease minUs/maxUs in Advanced per channel.</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // Must match your ESP32 firmware
+  const SERVICE_UUID = "7c2f4b10-8a6d-4c0f-9d2c-3efb5e7d1a01";
+  const CONTROL_UUID = "7c2f4b11-8a6d-4c0f-9d2c-3efb5e7d1a01";
+  const STATUS_UUID  = "7c2f4b12-8a6d-4c0f-9d2c-3efb5e7d1a01"; // optional firmware v2
+  const DEVICE_NAME  = "ESP32-Maestro";
+
+  const $ = (id) => document.getElementById(id);
+
+  const dot = $("dot"), dot2 = $("dot2"), statusEl = $("status");
+  const btnConnect = $("btnConnect"), btnDisconnect = $("btnDisconnect"), btnTheme = $("btnTheme");
+  const envWarn = $("envWarn");
+
+  const channelsSel = $("channels");
+  const tabSingle = $("tabSingle"), tabAll = $("tabAll"), tabAdvanced = $("tabAdvanced");
+  const panelSingle = $("panelSingle"), panelAll = $("panelAll"), panelAdvanced = $("panelAdvanced");
+
+  const chipRow = $("chipRow");
+  const titleCh = $("titleCh"), quickCh = $("quickCh");
+  const angle = $("angle"), angleVal = $("angleVal"), kpiAngle = $("kpiAngle"), kpiUs = $("kpiUs");
+  const btnMin = $("btnMin"), btnCenter = $("btnCenter"), btnMax = $("btnMax"), btnOff = $("btnOff");
+  const qCenter = $("qCenter"), qOff = $("qOff");
+
+  const btnCenterAll = $("btnCenterAll"), btnOffAll = $("btnOffAll");
+
+  const toggleFavOnly = $("toggleFavOnly");
+  const btnRebuildAll = $("btnRebuildAll");
+  const gridAll = $("gridAll");
+
+  const advCh = $("advCh"), chName = $("chName"), chFav = $("chFav"), chReverse = $("chReverse");
+  const minUs = $("minUs"), maxUs = $("maxUs"), speedVal = $("speedVal"), accelVal = $("accelVal");
+  const btnSave = $("btnSave"), btnApplyNow = $("btnApplyNow"), btnApplyAllMotion = $("btnApplyAllMotion");
+
+  const swFrom = $("swFrom"), swTo = $("swTo"), swStep = $("swStep"), swDelay = $("swDelay");
+  const btnSweep = $("btnSweep"), btnStopSweep = $("btnStopSweep"), swState = $("swState");
+
+  const btnHome = $("btnHome"), btnPos = $("btnPos"), btnMv = $("btnMv"), btnErr = $("btnErr");
+  const log = $("log");
+  const toast = $("toast");
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.style.display = "block";
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.style.display = "none", 1400);
+  }
+
+  function pushLog(line){
+    const p = document.createElement("div");
+    p.className = "line";
+    p.textContent = line;
+    log.prepend(p);
+    while (log.children.length > 25) log.removeChild(log.lastChild);
+  }
+
+  const envMsgs = [];
+  if (!navigator.bluetooth) envMsgs.push("Web Bluetooth unavailable.");
+  if (!window.isSecureContext) envMsgs.push("Not secure context: use https.");
+  envWarn.textContent = envMsgs.join(" ");
+
+  function setStatus(text, ok){
+    statusEl.textContent = text;
+    dot.classList.toggle("ok", !!ok);
+    dot2.classList.toggle("ok", !!ok);
+  }
+
+  function clamp(x,a,b){ return Math.max(a, Math.min(b, x)); }
+  function lerp(a,b,t){ return a + (b-a)*t; }
+
+  // Persistence
+  const KEY = "maestro_view_all_v2";
+  const defaultCh = (ch) => ({ name:`CH ${ch}`, fav:false, reverse:false, minUs:300, maxUs:3000, speed:0, accel:0 });
+
+  function loadApp(){
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return { theme:"dark", channelsCount:12, selected:0, ch:{} };
+    try{
+      const o = JSON.parse(raw);
+      o.theme = (o.theme === "light") ? "light" : "dark";
+      o.channelsCount = Number(o.channelsCount) || 12;
+      o.selected = clamp(Number(o.selected)||0, 0, o.channelsCount-1);
+      o.ch = o.ch || {};
+      return o;
+    } catch {
+      return { theme:"dark", channelsCount:12, selected:0, ch:{} };
+    }
+  }
+  function saveApp(){ localStorage.setItem(KEY, JSON.stringify(APP)); }
+
+  let APP = loadApp();
+  document.documentElement.setAttribute("data-theme", APP.theme);
+  channelsSel.value = String(APP.channelsCount);
+
+  function getChCfg(ch){
+    if (!APP.ch[ch]) APP.ch[ch] = defaultCh(ch);
+    const c = APP.ch[ch];
+    c.name = (c.name || `CH ${ch}`).slice(0,32);
+    c.fav = !!c.fav;
+    c.reverse = !!c.reverse;
+    c.minUs = clamp(Number(c.minUs), 300, 3000);
+    c.maxUs = clamp(Number(c.maxUs), 300, 3000);
+    if (c.minUs > c.maxUs){ const t=c.minUs; c.minUs=c.maxUs; c.maxUs=t; }
+    c.speed = clamp(Number(c.speed), 0, 3968);
+    c.accel = clamp(Number(c.accel), 0, 255);
+    return c;
+  }
+
+  function angleToUs(ch, ang){
+    const cfg = getChCfg(ch);
+    const a = clamp(Number(ang), 0, 180);
+    const aa = cfg.reverse ? (180 - a) : a;
+    const t = aa / 180.0;
+    return Math.round(lerp(cfg.minUs, cfg.maxUs, t));
+  }
+
+  // BLE
+  let device = null;
+  let controlChar = null;
+  let statusChar = null;
+
+  async function sendText(cmd){
+    if (!controlChar) return;
+    const payload = new TextEncoder().encode(cmd);
+    await controlChar.writeValueWithoutResponse(payload);
+  }
+
+  // Per-channel throttle (important for View All)
+  const MAX_CH = 32;
+  const SEND_PERIOD_MS = 30;
+  const lastSend = new Array(MAX_CH).fill(0);
+  const pendingUs = new Array(MAX_CH).fill(null);
+  const timers = new Array(MAX_CH).fill(null);
+
+  function scheduleTarget(ch, us){
+    ch = ch|0;
+    if (ch < 0 || ch >= MAX_CH) return;
+    pendingUs[ch] = us;
+
+    if (timers[ch]) return;
+
+    const now = performance.now();
+    const dt = now - lastSend[ch];
+    const wait = Math.max(0, SEND_PERIOD_MS - dt);
+
+    timers[ch] = setTimeout(async () => {
+      timers[ch] = null;
+      const u = pendingUs[ch];
+      if (u === null || u === undefined) return;
+      lastSend[ch] = performance.now();
+      try{
+        await sendText(`${ch},${u}`);
+      } catch {
+        setStatus("write error", false);
+      }
+    }, wait);
+  }
+
+  async function applyMotion(ch){
+    const cfg = getChCfg(ch);
+    await sendText(`sp ${ch} ${cfg.speed}`);
+    await sendText(`ac ${ch} ${cfg.accel}`);
+  }
+
+  async function applyMotionAll(){
+    const n = Number(channelsSel.value);
+    for (let ch=0; ch<n; ch++) await applyMotion(ch);
+  }
+
+  // Tabs
+  function setTab(which){
+    tabSingle.classList.toggle("active", which==="single");
+    tabAll.classList.toggle("active", which==="all");
+    tabAdvanced.classList.toggle("active", which==="adv");
+    panelSingle.style.display = (which==="single") ? "" : "none";
+    panelAll.style.display = (which==="all") ? "" : "none";
+    panelAdvanced.style.display = (which==="adv") ? "" : "none";
+    if (which === "all") buildViewAllGrid();
+  }
+
+  tabSingle.onclick = () => setTab("single");
+  tabAll.onclick = () => setTab("all");
+  tabAdvanced.onclick = () => setTab("adv");
+
+  // Single: chips
+  function renderChips(){
+    const n = Number(channelsSel.value);
+    const items = [];
+    for (let ch=0; ch<n; ch++){
+      const cfg = getChCfg(ch);
+      items.push({ ch, fav:cfg.fav, name:cfg.name });
+    }
+    items.sort((a,b) => (b.fav - a.fav) || (a.ch - b.ch));
+
+    chipRow.innerHTML = "";
+    for (const it of items){
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.textContent = it.name;
+      b.onclick = () => selectChannel(it.ch);
+      if (it.ch === APP.selected) b.classList.add("active");
+      chipRow.appendChild(b);
+    }
+  }
+
+  function rebuildAdvSelect(){
+    const n = Number(channelsSel.value);
+    advCh.innerHTML = "";
+    for (let ch=0; ch<n; ch++){
+      const cfg = getChCfg(ch);
+      const opt = document.createElement("option");
+      opt.value = String(ch);
+      opt.textContent = `${cfg.name} (CH ${ch})`;
+      advCh.appendChild(opt);
+    }
+    advCh.value = String(APP.selected);
+  }
+
+  function loadAdvancedForm(ch){
+    const cfg = getChCfg(ch);
+    chName.value = cfg.name;
+    chFav.checked = cfg.fav;
+    chReverse.checked = cfg.reverse;
+    minUs.value = cfg.minUs;
+    maxUs.value = cfg.maxUs;
+    speedVal.value = cfg.speed;
+    accelVal.value = cfg.accel;
+  }
+
+  function selectChannel(ch){
+    APP.selected = clamp(Number(ch), 0, Number(channelsSel.value)-1);
+    saveApp();
+
+    titleCh.textContent = `CH ${APP.selected}`;
+    quickCh.textContent = `CH ${APP.selected}`;
+
+    advCh.value = String(APP.selected);
+    loadAdvancedForm(APP.selected);
+
+    angle.oninput();
+    renderChips();
+  }
+
+  // Single slider
+  angle.oninput = () => {
+    const ch = APP.selected;
+    const a = Number(angle.value);
+    angleVal.textContent = `${a}°`;
+    kpiAngle.textContent = `${a}°`;
+    const us = angleToUs(ch, a);
+    kpiUs.textContent = String(us);
+    scheduleTarget(ch, us);
+  };
+
+  btnMin.onclick = () => { angle.value = "0"; angle.oninput(); };
+  btnCenter.onclick = () => { angle.value = "90"; angle.oninput(); };
+  btnMax.onclick = () => { angle.value = "180"; angle.oninput(); };
+  btnOff.onclick = () => { scheduleTarget(APP.selected, 0); showToast("OFF"); };
+  qCenter.onclick = () => { angle.value = "90"; angle.oninput(); };
+  qOff.onclick = () => { scheduleTarget(APP.selected, 0); showToast("OFF"); };
+
+  // Center/OFF ALL
+  btnCenterAll.onclick = () => {
+    const n = Number(channelsSel.value);
+    for (let ch=0; ch<n; ch++) scheduleTarget(ch, angleToUs(ch, 90));
+    showToast("Center ALL");
+  };
+  btnOffAll.onclick = () => {
+    const n = Number(channelsSel.value);
+    for (let ch=0; ch<n; ch++) scheduleTarget(ch, 0);
+    showToast("OFF ALL");
+  };
+
+  // View All grid builder (the feature you asked to restore)
+  function buildViewAllGrid(){
+    const n = Number(channelsSel.value);
+    const favOnly = !!toggleFavOnly.checked;
+
+    const items = [];
+    for (let ch=0; ch<n; ch++){
+      const cfg = getChCfg(ch);
+      if (favOnly && !cfg.fav) continue;
+      items.push({ ch, fav:cfg.fav, name:cfg.name, minUs:cfg.minUs, maxUs:cfg.maxUs, reverse:cfg.reverse });
+    }
+    items.sort((a,b) => (b.fav - a.fav) || (a.ch - b.ch));
+
+    gridAll.innerHTML = "";
+
+    for (const it of items){
+      const ch = it.ch;
+
+      const box = document.createElement("div");
+      box.className = "card";
+      box.style.margin = "0";
+
+      const header = document.createElement("div");
+      header.className = "row space";
+      header.innerHTML = `
+        <div>
+          <b>${it.name}</b>
+          <div class="muted mini">CH ${ch} • ${it.minUs}-${it.maxUs}µs${it.reverse ? " • REV" : ""}</div>
+        </div>
+        <button class="btn small" data-open="${ch}">Open</button>
+      `;
+
+      const kpi = document.createElement("div");
+      kpi.className = "kpi";
+      kpi.style.marginTop = "10px";
+      kpi.innerHTML = `
+        <div>
+          <div class="muted mini">Angle</div>
+          <b id="a_${ch}">90°</b>
+        </div>
+        <div style="text-align:right">
+          <div class="muted mini">Pulse</div>
+          <b class="mono" id="u_${ch}">${angleToUs(ch,90)}</b><span class="muted"> µs</span>
+        </div>
+      `;
+
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = "180";
+      slider.step = "1";
+      slider.value = "90";
+      slider.style.marginTop = "10px";
+
+      slider.addEventListener("input", () => {
+        const a = Number(slider.value);
+        const us = angleToUs(ch, a);
+        box.querySelector(`#a_${ch}`).textContent = `${a}°`;
+        box.querySelector(`#u_${ch}`).textContent = String(us);
+        scheduleTarget(ch, us);
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "row";
+      actions.style.justifyContent = "space-between";
+      actions.style.marginTop = "10px";
+
+      const bMin = document.createElement("button"); bMin.className="btn small"; bMin.textContent="Min";
+      const bCtr = document.createElement("button"); bCtr.className="btn small primary"; bCtr.textContent="Center";
+      const bMax = document.createElement("button"); bMax.className="btn small"; bMax.textContent="Max";
+      const bOff = document.createElement("button"); bOff.className="btn small danger"; bOff.textContent="OFF";
+
+      bMin.onclick = () => scheduleTarget(ch, angleToUs(ch, 0));
+      bCtr.onclick = () => scheduleTarget(ch, angleToUs(ch, 90));
+      bMax.onclick = () => scheduleTarget(ch, angleToUs(ch, 180));
+      bOff.onclick = () => scheduleTarget(ch, 0);
+
+      actions.appendChild(bMin);
+      actions.appendChild(bCtr);
+      actions.appendChild(bMax);
+      actions.appendChild(bOff);
+
+      box.appendChild(header);
+      box.appendChild(kpi);
+      box.appendChild(slider);
+      box.appendChild(actions);
+
+      box.querySelector('button[data-open]').onclick = () => {
+        setTab("single");
+        selectChannel(ch);
+        showToast(`CH ${ch}`);
+      };
+
+      gridAll.appendChild(box);
+    }
+  }
+
+  btnRebuildAll.onclick = () => buildViewAllGrid();
+  toggleFavOnly.onchange = () => buildViewAllGrid();
+
+  // Advanced
+  advCh.onchange = () => selectChannel(Number(advCh.value));
+
+  btnSave.onclick = () => {
+    const ch = Number(advCh.value);
+    const cfg = getChCfg(ch);
+
+    cfg.name = (chName.value || `CH ${ch}`).slice(0,32);
+    cfg.fav = !!chFav.checked;
+    cfg.reverse = !!chReverse.checked;
+
+    let a = clamp(Number(minUs.value), 300, 3000);
+    let b = clamp(Number(maxUs.value), 300, 3000);
+    if (a > b){ const t=a; a=b; b=t; }
+    cfg.minUs = a; cfg.maxUs = b;
+
+    cfg.speed = clamp(Number(speedVal.value), 0, 3968);
+    cfg.accel = clamp(Number(accelVal.value), 0, 255);
+
+    saveApp();
+    rebuildAdvSelect();
+    renderChips();
+    if (panelAll.style.display !== "none") buildViewAllGrid();
+    selectChannel(ch);
+    showToast("Saved");
+  };
+
+  btnApplyNow.onclick = async () => {
+    try{
+      const ch = Number(advCh.value);
+      const cfg = getChCfg(ch);
+      cfg.speed = clamp(Number(speedVal.value), 0, 3968);
+      cfg.accel = clamp(Number(accelVal.value), 0, 255);
+      saveApp();
+      await applyMotion(ch);
+      showToast("sp/ac applied");
+    } catch { showToast("apply failed"); }
+  };
+
+  btnApplyAllMotion.onclick = async () => {
+    try{
+      const sp = clamp(Number(speedVal.value), 0, 3968);
+      const ac = clamp(Number(accelVal.value), 0, 255);
+      const n = Number(channelsSel.value);
+      for (let ch=0; ch<n; ch++){
+        const cfg = getChCfg(ch);
+        cfg.speed = sp;
+        cfg.accel = ac;
+      }
+      saveApp();
+      await applyMotionAll();
+      showToast("sp/ac all");
+    } catch { showToast("apply all failed"); }
+  };
+
+  // Sweep
+  let sweepTimer = null;
+  function stopSweep(){
+    if (sweepTimer){ clearInterval(sweepTimer); sweepTimer = null; }
+    btnSweep.disabled = false;
+    btnStopSweep.disabled = true;
+    swState.textContent = "idle";
+  }
+  function startSweep(){
+    stopSweep();
+    const ch = Number(advCh.value);
+
+    let a = clamp(Number(swFrom.value), 0, 180);
+    let b = clamp(Number(swTo.value), 0, 180);
+    if (a > b){ const t=a; a=b; b=t; }
+
+    const step = clamp(Number(swStep.value), 1, 30);
+    const delay = clamp(Number(swDelay.value), 10, 2000);
+
+    let cur = a, dir = +1;
+
+    btnSweep.disabled = true;
+    btnStopSweep.disabled = false;
+    swState.textContent = "running";
+
+    sweepTimer = setInterval(() => {
+      scheduleTarget(ch, angleToUs(ch, cur));
+      cur += dir * step;
+      if (cur >= b){ cur = b; dir = -1; }
+      else if (cur <= a){ cur = a; dir = +1; }
+    }, delay);
+  }
+  btnSweep.onclick = () => startSweep();
+  btnStopSweep.onclick = () => stopSweep();
+
+  // Pololu text tools (firmware v2)
+  btnHome.onclick = async () => { try{ await sendText("home"); showToast("home"); } catch{ showToast("home failed"); } };
+  btnPos.onclick  = async () => { try{ await sendText(`pos ${Number(advCh.value)}`); } catch{ showToast("pos failed"); } };
+  btnMv.onclick   = async () => { try{ await sendText("mv"); } catch{ showToast("mv failed"); } };
+  btnErr.onclick  = async () => { try{ await sendText("err"); } catch{ showToast("err failed"); } };
+
+  // Theme
+  btnTheme.onclick = () => {
+    APP.theme = (APP.theme === "light") ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", APP.theme);
+    saveApp();
+  };
+
+  // Connect
+  btnConnect.onclick = async () => {
+    try{
+      setStatus("requesting...", false);
+
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ name: DEVICE_NAME }],
+        optionalServices: [SERVICE_UUID]
+      });
+
+      device.addEventListener("gattserverdisconnected", () => {
+        controlChar = null;
+        statusChar = null;
+        btnDisconnect.disabled = true;
+        btnConnect.disabled = false;
+        setStatus("disconnected", false);
+        showToast("Disconnected");
+      });
+
+      setStatus("connecting...", false);
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_UUID);
+
+      controlChar = await service.getCharacteristic(CONTROL_UUID);
+
+      // Status notify optional (firmware v2)
+      try{
+        statusChar = await service.getCharacteristic(STATUS_UUID);
+        await statusChar.startNotifications();
+        statusChar.addEventListener("characteristicvaluechanged", (ev) => {
+          const msg = new TextDecoder().decode(ev.target.value);
+          pushLog(msg);
+        });
+        pushLog("STATUS notify enabled");
+      } catch {
+        statusChar = null;
+        pushLog("STATUS notify not found (firmware v1).");
+      }
+
+      btnDisconnect.disabled = false;
+      btnConnect.disabled = true;
+      setStatus("connected", true);
+      showToast("Connected");
+
+      await applyMotion(APP.selected);
+
+    } catch(e){
+      setStatus("error", false);
+      showToast(String(e));
+    }
+  };
+
+  btnDisconnect.onclick = () => {
+    if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+  };
+
+  // Channels count change
+  channelsSel.onchange = () => {
+    APP.channelsCount = Number(channelsSel.value);
+    APP.selected = clamp(APP.selected, 0, APP.channelsCount-1);
+    saveApp();
+    rebuildAdvSelect();
+    renderChips();
+    if (panelAll.style.display !== "none") buildViewAllGrid();
+    selectChannel(APP.selected);
+  };
+
+  // Init
+  setStatus("disconnected", false);
+  rebuildAdvSelect();
+  renderChips();
+  angle.value = "90";
+  selectChannel(APP.selected);
+  setTab("single");
+})();
+</script>
+</body>
+</html>
