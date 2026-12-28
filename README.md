@@ -37,7 +37,7 @@ The team's working files up to January 2026: earlier versions, tests, and boards
 | `Dossier Electrique Ensi` | Electrical schematic for Robocup ENSI 2025 |
 | `Mecanisme Manual Debug tool` | Firmware and web page to move the arms by hand |
 
-The boards open in KiCad. The `-backups` folders are KiCad's automatic copies.
+The boards open in KiCad.
 
 ## Moving the arms by hand
 
